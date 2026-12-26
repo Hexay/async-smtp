@@ -9,7 +9,7 @@ use std::string::ToString;
 use nom::{
     branch::alt,
     bytes::streaming::{tag, take_until},
-    combinator::{complete, map},
+    combinator::{complete, map, peek},
     multi::many0,
     sequence::preceded,
     IResult, Parser as _,
@@ -231,8 +231,14 @@ pub(crate) fn parse_response(i: &str) -> IResult<&str, Response> {
         tag("\r\n"),
     ))
     .parse(i)?;
-    let (i, (last_code, last_line)) =
-        (parse_code, preceded(tag(" "), take_until("\r\n"))).parse(i)?;
+    let (i, (last_code, last_line)) = (
+        parse_code,
+        alt((
+            preceded(tag(" "), take_until("\r\n")),
+            map(peek(tag("\r\n")), |_| ""),
+        )),
+    )
+        .parse(i)?;
     let (i, _) = complete(tag("\r\n")).parse(i)?;
 
     // Check that all codes are equal.
@@ -328,6 +334,22 @@ mod test {
 
         let wrong_end = "250-me\r\n250-8BITMIME\r\n250-SIZE 42\r\n250-AUTH PLAIN CRAM-MD5\r\n";
         assert!(wrong_end.parse::<Response>().is_err());
+    }
+
+    #[test]
+    fn test_response_without_text() {
+        let (rest, response) = parse_response("250\r\n").unwrap();
+        assert_eq!(rest, "");
+        assert!(response.is_positive());
+        assert_eq!(response.message, [""]);
+
+        let (_, response) = parse_response("250-first\r\n250\r\n").unwrap();
+        assert_eq!(response.message, ["first", ""]);
+
+        assert!(matches!(
+            parse_response("250"),
+            Err(nom::Err::Incomplete(_))
+        ));
     }
 
     #[test]
