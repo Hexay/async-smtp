@@ -129,6 +129,8 @@ impl ServerInfo {
                 continue;
             }
 
+            // Keywords and authentication mechanisms are case-insensitive.
+            let line = line.to_ascii_uppercase();
             let split: Vec<&str> = line.split_whitespace().collect();
             match split.first().copied() {
                 Some("PIPELINING") => {
@@ -336,6 +338,28 @@ mod test {
             ),
             "name with {Authentication(Plain)}".to_string()
         );
+    }
+
+    #[test]
+    fn test_serverinfo_case_insensitive() {
+        let response = Response::new(
+            Code::new(
+                Severity::PositiveCompletion,
+                Category::MailSystem,
+                Detail::Zero,
+            ),
+            vec![
+                "Mail.example.org".to_string(),
+                "StartTLS".to_string(),
+                "Auth plain Login".to_string(),
+            ],
+        );
+
+        let server_info = ServerInfo::from_response(&response).unwrap();
+        assert_eq!(server_info.name, "Mail.example.org");
+        assert!(server_info.supports_feature(Extension::StartTls));
+        assert!(server_info.supports_auth_mechanism(Mechanism::Plain));
+        assert!(server_info.supports_auth_mechanism(Mechanism::Login));
     }
 
     #[test]
